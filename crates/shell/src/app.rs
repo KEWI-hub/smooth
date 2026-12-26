@@ -319,6 +319,7 @@ impl App {
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
+        os::lang::watch(a.link.post(Msg::Keyboard));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -889,6 +890,10 @@ impl App {
             Msg::InUse(v) => {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
+            }
+            Msg::Keyboard(k) => {
+                st.keyboard = k;
+                self.dirty |= topic::LANGUAGE;
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
@@ -2037,6 +2042,19 @@ impl App {
 
     pub fn link_host(&self) -> isize {
         self.host
+    }
+    /// Type in another language, in the window that had the keyboard before the menu took it.
+    pub fn language(&mut self, layout: isize) {
+        let mine = wins::foreground();
+        let ours = self.screens.iter().any(|s| s.input == mine);
+        // With a panel open, what is typed goes into the panel.
+        if ours && self.shown.panel.is_none() && wins::exists(self.before) {
+            wins::activate(self.before);
+            os::lang::choose(self.before, layout);
+            self.before = 0;
+        } else {
+            os::lang::choose(mine, layout);
+        }
     }
     /// Whose keyboard it was before a panel took it, or 0.
     pub fn before(&self) -> isize {

@@ -66,6 +66,8 @@ pub enum Menu {
     File(String),
     Bar,
     Power,
+    /// What the keyboard types in.
+    Language,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -212,6 +214,8 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    /// Type in this keyboard language.
+    Language(isize),
     Autostart(bool),
     ClaudeSetup,
     /// Ask for a new version now.
@@ -369,6 +373,7 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    pub keyboard: os::lang::Keyboard,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -459,6 +464,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            keyboard: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),

@@ -30,6 +30,7 @@ pub enum Msg {
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
+    Keyboard(os::lang::Keyboard),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
