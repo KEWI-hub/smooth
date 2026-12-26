@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
-/// Where releases come from.
-pub const REPO: &str = "fursonek/smooth";
+/// Where releases come from: this fork. One of fursonek/smooth would replace what was added here.
+pub const REPO: &str = "KEWI-hub/smooth";
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -155,12 +155,12 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/fursonek/smooth/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/KEWI-hub/smooth/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
             "assets": [{
                 "name": "smooth.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "url": "https://api.github.com/repos/fursonek/smooth/releases/assets/1",
-                "browser_download_url": "https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe",
+                "url": "https://api.github.com/repos/KEWI-hub/smooth/releases/assets/1",
+                "browser_download_url": "https://github.com/KEWI-hub/smooth/releases/download/v0.3.0/smooth.exe",
             }],
         });
         change(&mut v);
@@ -192,8 +192,17 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/KEWI-hub/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
+        // Not even a whole and proper release of the project this one is a fork of.
+        let theirs = |s: &str| Value::from(s.replace(REPO, "fursonek/smooth"));
+        let r = answer(|_| {}).unwrap();
+        let all = answer(|v| {
+            v["html_url"] = theirs(&r.page);
+            v["assets"][0]["url"] = theirs(&r.api);
+            v["assets"][0]["browser_download_url"] = theirs(&r.url);
+        });
+        assert_eq!(all, None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/KEWI-hub/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]
