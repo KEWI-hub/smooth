@@ -1620,6 +1620,25 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
+    /// Close the menu without choosing anything from it.
+    pub fn dismiss_menu(&mut self) {
+        self.close_menu();
+        self.return_keyboard();
+    }
+    /// Nothing is open any more: whoever had the keyboard before gets it back.
+    pub fn return_keyboard(&mut self) {
+        let mine = wins::foreground();
+        if self.shown.panel.is_none() && self.shown.menu.is_none() && self.screens.iter().any(|s| s.input == mine) && wins::exists(self.before) {
+            wins::activate(self.before);
+            self.before = 0;
+        }
+    }
+    /// A menu takes the place of the panel, and the keyboard is still owed to the one before.
+    pub fn close_for_menu(&mut self) {
+        let before = self.before;
+        self.close(false);
+        self.before = before;
+    }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
         self.clear_tray_menu();
         self.shown.tip = None;
@@ -1629,8 +1648,12 @@ impl App {
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
-                if wins::foreground() != h {
-                    self.before = wins::foreground();
+                let front = wins::foreground();
+                if front != h {
+                    // Coming from a panel on another screen, it is still owed to the one before.
+                    if !self.screens.iter().any(|s| s.input == front) {
+                        self.before = front;
+                    }
                     win::focus(h);
                 }
             }

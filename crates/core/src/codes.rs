@@ -26,6 +26,15 @@ const HINTS: &[&str] = &[
     "codice",
     "bestätigung",
     "bestatigung",
+    // Not รหัส alone: that is also a postcode or the number of a product.
+    "รหัสยืนยัน",
+    "รหัสตรวจสอบ",
+    "รหัสความปลอดภัย",
+    "รหัสเข้าสู่ระบบ",
+    "รหัสผ่านชั่วคราว",
+    "รหัสผ่านครั้งเดียว",
+    "รหัสผ่านแบบใช้ครั้งเดียว",
+    "ยืนยันตัวตน",
 ];
 
 fn plausible(tok: &str) -> bool {
@@ -43,7 +52,10 @@ pub fn find(text: &str) -> Option<String> {
     if !HINTS.iter().any(|h| low.contains(h)) {
         return None;
     }
-    let hint_at = HINTS.iter().filter_map(|h| low.find(h)).min().unwrap_or(0);
+    // The first hint, the longest of those that start there. In characters, like the places of the codes.
+    let (at, len) = HINTS.iter().filter_map(|h| Some((low.find(h)?, h.len()))).min_by_key(|&(at, len)| (at, std::cmp::Reverse(len))).unwrap_or((0, 0));
+    let (from, to) = (low[..at].chars().count(), low[..at + len].chars().count());
+    let far = |at: usize| if at >= to { at - to } else { from.saturating_sub(at) };
     let bytes: Vec<char> = text.chars().collect();
     let mut toks: Vec<(usize, String, bool)> = Vec::new();
     let mut i = 0;
@@ -71,7 +83,7 @@ pub fn find(text: &str) -> Option<String> {
         }
     }
     cands.extend(toks.iter().filter(|t| !t.2 && plausible(&t.1)).map(|t| (t.0, t.1.clone())));
-    cands.into_iter().min_by_key(|(at, c)| (c.len() != 6, (*at as i64 - hint_at as i64).abs())).map(|c| c.1)
+    cands.into_iter().min_by_key(|(at, c)| (c.len() != 6, far(*at))).map(|c| c.1)
 }
 
 #[cfg(test)]
@@ -84,6 +96,16 @@ mod tests {
         assert_eq!(find("Verification code: 7KQ2XM").as_deref(), Some("7KQ2XM"));
         assert_eq!(find("Kod: 0042. Ważny 10 minut").as_deref(), Some("0042"));
         assert_eq!(find("G-123456 is your Google verification code").as_deref(), Some("123456"));
+    }
+    #[test]
+    fn finds_thai() {
+        for t in ["รหัสยืนยัน 482913", "482913 คือรหัสยืนยันของคุณ", "รหัสยืนยันของคุณคือ 482913 ใช้ได้ 5 นาที", "เลขอ้างอิงของรายการนี้คือ 771204 และรหัสยืนยัน 482913", "ธนาคารแจ้งรายการของคุณ รหัสยืนยัน 482913 อ้างอิง 771204"]
+        {
+            assert_eq!(find(t).as_deref(), Some("482913"), "{t}");
+        }
+        for t in ["รหัสไปรษณีย์ 10110", "รหัสสินค้า 482913", "ยอดโอน 482913 บาท"] {
+            assert_eq!(find(t), None, "{t}");
+        }
     }
     #[test]
     fn ignores() {

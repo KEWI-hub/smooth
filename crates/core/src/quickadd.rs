@@ -1,4 +1,4 @@
-//! "Dentist tomorrow 3pm" / "Dentysta jutro 15:30" → a title, a day and maybe a time.
+//! "Dentist tomorrow 3pm" / "Dentysta jutro 15:30" / "หมอฟันพรุ่งนี้ 15:30" → a title, a day and maybe a time.
 use crate::date::Date;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,8 +19,39 @@ const DAYS: [&[&str]; 7] = [
     &["sunday", "sun", "niedziela", "niedzielę", "niedziele", "nd"],
 ];
 
+const THAI: [&[&str]; 7] = [&["จันทร์"], &["อังคาร"], &["พุธ"], &["พฤหัสบดี", "พฤหัส"], &["ศุกร์"], &["เสาร์"], &["อาทิตย์"]];
+
+/// The next such day, never today.
+fn coming(wd: usize, today: Date) -> Date {
+    let ahead = (wd as i64 - today.weekday() as i64).rem_euclid(7);
+    today.add(if ahead == 0 { 7 } else { ahead })
+}
+/// A day in Thai, and what is written around it: there are no spaces between words.
+fn thai_day(tok: &str, today: Date) -> Option<(Date, &str, &str)> {
+    let mut known: Vec<(String, Date)> =
+        [("วันนี้", 0), ("วันพรุ่งนี้", 1), ("พรุ่งนี้", 1), ("วันมะรืนนี้", 2), ("วันมะรืน", 2), ("มะรืนนี้", 2), ("มะรืน", 2)].into_iter().map(|(w, n)| (w.to_string(), today.add(n))).collect();
+    for (wd, names) in THAI.iter().enumerate() {
+        let (soon, next) = (coming(wd, today), today.week_start(true).add(7 + wd as i64));
+        for n in *names {
+            known.extend([(format!("วัน{n}หน้า"), next), (format!("วัน{n}นี้"), soon), (format!("วัน{n}"), soon)]);
+            // Without วัน in front it has to stand alone, and อาทิตย์ would be a week.
+            if wd != 6 {
+                if let Some((_, d)) = [(format!("{n}หน้า"), next), (format!("{n}นี้"), soon), (n.to_string(), soon)].into_iter().find(|(w, _)| w == tok) {
+                    return Some((d, "", ""));
+                }
+            }
+        }
+    }
+    known.sort_by_key(|(w, _)| std::cmp::Reverse(w.len()));
+    let (d, before, after) = known.into_iter().find_map(|(w, d)| tok.split_once(w.as_str()).map(|(a, b)| (d, a, b)))?;
+    // Every Monday, Monday to Friday, and the weekend are not one day.
+    (!before.ends_with("ทุก") && !after.starts_with(['-', '–']) && !after.starts_with("ถึง") && !after.starts_with("อาทิตย์")).then_some((d, before, after))
+}
+
 fn time(tok: &str) -> Option<i64> {
     let t = tok.to_lowercase();
+    // 15:30 น.
+    let t = t.strip_suffix("น.").or(t.strip_suffix('น')).map_or(t.clone(), String::from);
     let (body, pm) = if let Some(b) = t.strip_suffix("pm") {
         (b.to_string(), Some(true))
     } else if let Some(b) = t.strip_suffix("am") {
@@ -65,6 +96,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
             if let Some(m) = time(&low) {
                 minutes = Some(m);
                 drop_joiner(&mut words);
+                i += toks.get(i).is_some_and(|t| matches!(*t, "น." | "น")) as usize;
                 continue;
             }
         }
@@ -73,14 +105,18 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
                 "today" | "dzisiaj" | "dziś" | "dzis" => Some(today),
                 "tomorrow" | "jutro" => Some(today.add(1)),
                 "pojutrze" => Some(today.add(2)),
-                _ => DAYS.iter().position(|n| n.contains(&low.as_str())).map(|wd| {
-                    let ahead = (wd as i64 - today.weekday() as i64).rem_euclid(7);
-                    today.add(if ahead == 0 { 7 } else { ahead })
-                }),
+                _ => DAYS.iter().position(|n| n.contains(&low.as_str())).map(|wd| coming(wd, today)),
             };
             if let Some(d) = hit {
                 day = d;
                 drop_joiner(&mut words);
+                continue;
+            }
+            if let Some((d, before, after)) = thai_day(raw.trim_matches([',', ';']), today) {
+                day = d;
+                words.extend(Some(before).filter(|w| !w.is_empty()));
+                drop_joiner(&mut words);
+                words.extend(Some(after).filter(|w| !w.is_empty()));
                 continue;
             }
         }
@@ -91,7 +127,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
 }
 
 fn drop_joiner(words: &mut Vec<&str>) {
-    if words.last().is_some_and(|w| ["at", "on", "o", "w", "we", "na", "@"].contains(&w.to_lowercase().as_str())) {
+    if words.last().is_some_and(|w| ["at", "on", "o", "w", "we", "na", "@", "ตอน", "เวลา", "ใน"].contains(&w.to_lowercase().as_str())) {
         words.pop();
     }
 }
@@ -160,6 +196,30 @@ mod tests {
         assert_eq!(p("Buy 2 tickets"), Some(("Buy 2 tickets".into(), t, None)));
         assert_eq!(p("15:00"), None);
         assert_eq!(p("  "), None);
+    }
+    #[test]
+    fn understands_thai() {
+        let t = Date::new(2026, 12, 26); // Saturday
+        let p = |s: &str| parse(s, t).map(|e| (e.title, e.day.key(), e.minutes));
+        for (s, title, day, minutes) in [
+            ("หมอฟัน พรุ่งนี้ 15:30", "หมอฟัน", "2026-12-27", Some(930)),
+            ("หมอฟันพรุ่งนี้ 15:30 น.", "หมอฟัน", "2026-12-27", Some(930)),
+            ("พรุ่งนี้ประชุมทีม เวลา 14.00น.", "ประชุมทีม", "2026-12-27", Some(840)),
+            ("ส่งงานมะรืนนี้", "ส่งงาน", "2026-12-28", None),
+            ("ประชุมวันศุกร์ 9:00", "ประชุม", "2027-01-01", Some(540)),
+            ("นัด พฤหัส 9:00", "นัด", "2026-12-31", Some(540)),
+            ("นัดวันพฤหัสบดี", "นัด", "2026-12-31", None),
+            ("กินข้าววันเสาร์หน้า", "กินข้าว", "2027-01-02", None),
+            ("ซื้อนมวันนี้", "ซื้อนม", "2026-12-26", None),
+            // Not one day.
+            ("ออกกำลังทุกวันจันทร์", "ออกกำลังทุกวันจันทร์", "2026-12-26", None),
+            ("เที่ยววันเสาร์อาทิตย์", "เที่ยววันเสาร์อาทิตย์", "2026-12-26", None),
+            ("อีก 2 อาทิตย์", "อีก 2 อาทิตย์", "2026-12-26", None),
+            ("ซื้อของวันเกิด", "ซื้อของวันเกิด", "2026-12-26", None),
+        ] {
+            assert_eq!(p(s), Some((title.to_string(), day.to_string(), minutes)), "{s}");
+        }
+        assert_eq!(p("พรุ่งนี้"), None);
     }
     #[test]
     fn durations() {

@@ -29,13 +29,17 @@ impl App {
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
             self.close_menu();
+            // These open nothing that would take the keyboard.
+            if matches!(a, Act::None | Act::Pin(_) | Act::Unpin(_) | Act::HideApp(_) | Act::ResetIcon(_) | Act::Set(_)) {
+                self.return_keyboard();
+            }
         }
         match a {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
-                    self.close(false);
+                    self.close_for_menu();
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
