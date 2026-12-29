@@ -320,6 +320,8 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::lang::watch(a.link.post(Msg::Keyboard));
+        os::dock::ON.store(a.st.cfg.games.dock, std::sync::atomic::Ordering::Relaxed);
+        os::dock::watch(a.link.post(Msg::Dock));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -890,6 +892,10 @@ impl App {
             Msg::InUse(v) => {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
+            }
+            Msg::Dock(d) => {
+                st.dock = d;
+                self.dirty |= topic::VIEW;
             }
             Msg::Keyboard(k) => {
                 st.keyboard = k;
@@ -2004,6 +2010,7 @@ impl App {
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
+        os::dock::ON.store(now.games.dock, std::sync::atomic::Ordering::Relaxed);
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();
             self.later(Tick::Github, 0);

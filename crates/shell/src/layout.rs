@@ -6,12 +6,23 @@ use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
 use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
+use smooth_platform::dock::Side;
 use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
+
+/// What Taskbar Hero takes of the bar on this screen, at the left and at the right.
+fn taken(st: &State, ctx: &Ctx) -> (f32, f32) {
+    let Some(d) = st.dock.filter(|d| d.monitor == ctx.monitor && st.cfg.bar.edge == Edge::Bottom) else { return (0.0, 0.0) };
+    let w = (d.share * ctx.w).ceil();
+    match d.side {
+        Side::Left => (w, 0.0),
+        Side::Right => (0.0, w),
+    }
+}
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
@@ -21,11 +32,14 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    // The islands have what the game leaves, and never go under it.
+    let (left, right) = taken(st, ctx);
+    let free = ctx.w - left - right;
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+        let (least, room) = (10.0 + bar::SLOT, free - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
@@ -39,6 +53,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     let mut placed = row(&items, ctx.w, GAP);
+    // In the middle of the screen as long as that is free. From here on `left` is where counting starts.
+    if let (Some(a), Some(b)) = (placed.first().copied(), placed.last().copied()) {
+        let by = (left + MARGIN - a.x).max(0.0) - (b.x + b.w - (ctx.w - right - MARGIN)).max(0.0);
+        placed.iter_mut().for_each(|p| p.x += by - left);
+    }
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -47,8 +66,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Ordering::Equal => 0.5,
             Ordering::Greater => 0.0,
         };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        placed = grow(&placed, i, s.0, hold, free, GAP, MARGIN);
     }
+    placed.iter_mut().for_each(|p| p.x += left);
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
@@ -133,6 +153,31 @@ mod tests {
         assert!(width > 42.0 && width <= ctx.w * 0.2);
     }
 
+    #[test]
+    fn nothing_goes_under_the_game() {
+        use smooth_platform::dock::Dock;
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0)] {
+            for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
+                let (mut ctx, mut st) = screen(w, h);
+                let before = islands(&st, &sh, &mut ctx, grown);
+                for side in [Side::Left, Side::Right] {
+                    st.dock = Some(Dock { monitor: 0, side, share: 394.0 / w });
+                    let v = islands(&st, &sh, &mut ctx, grown);
+                    let (from, to) = if side == Side::Left { (394.0, w) } else { (0.0, w - 394.0) };
+                    for must in [Island::Pill, Island::Status, Island::Apps] {
+                        assert!(grown.is_some() || v.iter().any(|i| i.0 == must), "{must:?} on {w}");
+                    }
+                    for (i, r) in &v {
+                        assert!(r.x >= from + MARGIN - 1.0 && r.right() <= to - MARGIN + 1.0, "{i:?} {r:?} {side:?} on {w}x{h}");
+                    }
+                    // On another screen, or at the other edge, it is in nobody's way.
+                    st.dock = Some(Dock { monitor: 7, side, share: 0.2 });
+                    assert_eq!(islands(&st, &sh, &mut ctx, grown), before);
+                }
+            }
+        }
+    }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();

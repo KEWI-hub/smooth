@@ -31,6 +31,7 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
     Keyboard(os::lang::Keyboard),
+    Dock(Option<os::dock::Dock>),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),

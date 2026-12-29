@@ -374,6 +374,8 @@ pub struct State {
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
     pub keyboard: os::lang::Keyboard,
+    /// The corner Taskbar Hero has taken.
+    pub dock: Option<os::dock::Dock>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -465,6 +467,7 @@ impl State {
             plans: vec![],
             in_use: Default::default(),
             keyboard: Default::default(),
+            dock: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),

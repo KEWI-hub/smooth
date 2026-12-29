@@ -259,6 +259,8 @@ pub struct Alerts {
 #[serde(default)]
 pub struct Games {
     pub step_aside: bool,
+    /// Keep a corner of the bar free for Taskbar Hero.
+    pub dock: bool,
     pub exes: Vec<String>,
 }
 
@@ -365,7 +367,7 @@ impl Default for Alerts {
 }
 impl Default for Games {
     fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
+        Self { step_aside: true, dock: true, exes: vec![] }
     }
 }
 impl Default for Feeds {
